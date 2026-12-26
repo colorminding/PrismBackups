@@ -2,6 +2,9 @@
 #pragma once
 #include "Application.h"
 #include "InstanceRestore.h"
+#include "BackupLocations.h"
+#include <QFileDialog>
+#include <QLineEdit>
 #include <QFutureWatcher>
 #include <QtConcurrent/QtConcurrentRun>
 #include <QLabel>
@@ -34,12 +37,27 @@ class BackupsPage final : public QWidget, public BasePage {
     QPushButton* restore = new QPushButton(tr("Restore as new instance"), this);
     QPushButton* remove = new QPushButton(tr("Move to Recycle Bin"), this);
 
-    QDir folder() const
+    QLineEdit* location = new QLineEdit(this);
+
+    QDir folder(const QString& base) const
     {
         auto key = QUuid(instance->uuid()).toString(QUuid::WithoutBraces);
         if (QUuid(key).isNull())
             key = QString::fromLatin1(instance->id().toUtf8().toHex());
-        return QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/PrismBackups/" + key);
+        return QDir(QDir(base).filePath(key));
+    }
+
+    void chooseFolder(bool reset)
+    {
+        BackupLocations prefs;
+        auto path = reset ? prefs.defaultRoot() : QFileDialog::getExistingDirectory(this, tr("Backup folder for all instances"), prefs.current());
+        if (path.isEmpty())
+            return;
+        if (reset)
+            QDir().mkpath(path);
+        if (!prefs.choose(path))
+            QMessageBox::warning(this, displayName(), tr("Choose a writable folder outside any Minecraft instance."));
+        openedImpl();
     }
 
     QString selected() const
@@ -91,8 +109,8 @@ class BackupsPage final : public QWidget, public BasePage {
         if (!ok)
             return;
         name = name.left(60).replace(QRegularExpression("[^a-zA-Z0-9 _-]"), "_");
-        auto dir = folder();
-        if (!dir.mkpath(".")) {
+        auto dir = folder(BackupLocations().current());
+        if (!dir.mkpath(".") || !BackupLocations::safe(dir.path())) {
             QMessageBox::warning(this, displayName(), tr("Cannot create the backup folder."));
             return;
         }
@@ -135,14 +153,27 @@ class BackupsPage final : public QWidget, public BasePage {
         history->header()->setStretchLastSection(false);
         history->header()->setSectionResizeMode(0, QHeaderView::Stretch);
         history->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+        auto storage = new QHBoxLayout();
+        auto change = new QPushButton(tr("Change folder..."), this);
+        auto reset = new QPushButton(tr("Use default"), this);
+        location->setReadOnly(true);
+        storage->addWidget(location, 1);
+        storage->addWidget(change);
+        storage->addWidget(reset);
+        storage->addWidget(open);
+        layout->addWidget(new QLabel(tr("Backup folder for all instances"), this));
+        layout->addLayout(storage);
+        layout->addWidget(new QLabel(tr("Changing folders only affects new backups. Previous backups stay where they are."), this));
+        connect(change, &QPushButton::clicked, this, [this] { chooseFolder(false); });
+        connect(reset, &QPushButton::clicked, this, [this] { chooseFolder(true); });
         layout->addWidget(history);
         layout->addLayout(buttons);
-        for (auto button : {create, rollback, restore, remove, open})
+        for (auto button : {create, rollback, restore, remove})
             buttons->addWidget(button);
         connect(rollback, &QPushButton::clicked, this, &BackupsPage::restoreInPlace);
         connect(create, &QPushButton::clicked, this, &BackupsPage::createBackup);
         connect(open, &QPushButton::clicked, this, [this] {
-            auto dir = folder();
+            auto dir = folder(BackupLocations().current());
             if (!dir.mkpath(".") || !QDesktopServices::openUrl(QUrl::fromLocalFile(dir.path())))
                 QMessageBox::warning(this, displayName(), tr("Cannot open the backup folder."));
         });
@@ -173,9 +204,18 @@ class BackupsPage final : public QWidget, public BasePage {
         rollback->setEnabled(false);
         restore->setEnabled(false);
         remove->setEnabled(false);
-        for (const auto& file : folder().entryInfoList({"*.zip"}, QDir::Files | QDir::NoSymLinks, QDir::Time)) {
-            auto item = new QTreeWidgetItem(history, {file.completeBaseName(), QLocale().formattedDataSize(file.size())});
-            item->setData(0, Qt::UserRole, file.absoluteFilePath());
+        BackupLocations prefs;
+        location->setText(QDir::toNativeSeparators(prefs.current()));
+        location->setCursorPosition(0);
+        for (const auto& base : prefs.roots()) {
+            for (const auto& file : folder(base).entryInfoList({"*.zip"}, QDir::Files | QDir::NoSymLinks, QDir::Time)) {
+                auto name = file.completeBaseName();
+                if (base != prefs.current())
+                    name += tr(" (previous folder)");
+                auto item = new QTreeWidgetItem(history, {name, QLocale().formattedDataSize(file.size())});
+                item->setData(0, Qt::UserRole, file.absoluteFilePath());
+                item->setToolTip(0, QDir::toNativeSeparators(file.absoluteFilePath()));
+            }
         }
     }
     QString displayName() const override { return tr("Backups"); }

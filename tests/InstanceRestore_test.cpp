@@ -2,6 +2,7 @@
 #include <QTest>
 #include <QProcess>
 #include "InstanceRestore.h"
+#include "BackupLocations.h"
 
 class RestoreTest : public QObject {
     Q_OBJECT
@@ -14,6 +15,22 @@ class RestoreTest : public QObject {
     }
 
    private slots:
+    void customLocation()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        auto config = tmp.filePath("test.ini");
+        auto original = tmp.filePath("original");
+        auto external = tmp.filePath("My Backups");
+        QVERIFY(QDir().mkdir(external));
+        QVERIFY(BackupLocations(config, original).choose(external));
+        BackupLocations loaded(config, original);
+        QCOMPARE(loaded.current(), external);
+        QVERIFY(loaded.roots().contains(original));
+        write(tmp.filePath("instance.cfg"), "test");
+        QVERIFY(!loaded.choose(external));
+    }
+
     void failureRollsBack()
     {
         QTemporaryDir tmp;

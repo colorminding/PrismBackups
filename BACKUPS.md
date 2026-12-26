@@ -4,7 +4,7 @@ This independent build checks colorminding/PrismBackups releases. Stock Prism in
 
 ## Backups
 
-Open Edit Instance > Backups. Close Minecraft, click Create backup, and enter a label. Each ZIP contains the whole instance, including any existing backups inside it. Archives are unencrypted and may contain private data. Keep them private and check free disk space. Open folder shows the files under %LOCALAPPDATA%/PrismBackups. Each instance has its own folder.
+Open Edit Instance > Backups. Close Minecraft, click Create backup, and enter a label. Each ZIP contains the whole instance, including any existing backups inside it. Archives are unencrypted and may contain private data. Keep them private and check free disk space. Change folder selects a shared destination for future backups. Use default switches back to %LOCALAPPDATA%/PrismBackups. Previous folders remain in history while connected. Hover over a backup to see its path. Each instance has its own folder.
 
 Restore replaces the whole instance. Shut down all games, ensure there is room for the unpacked backup, and confirm. Prism closes after verification. Reopen the same launcher to finish. The instance folder, name, UUID, group and backup history stay the same. The previous folder goes to the Recycle Bin when available. Linked files are unsupported.
 
