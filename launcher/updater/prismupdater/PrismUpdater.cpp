@@ -1301,7 +1301,7 @@ GitHubRelease PrismUpdaterApp::getLatestRelease()
 
 bool PrismUpdaterApp::needUpdate(const GitHubRelease& release) const
 {
-    auto currentVer = Version(QString("%1.%2.%3").arg(m_prismVersionMajor).arg(m_prismVersionMinor).arg(m_prismVersionPatch));
+    auto currentVer = Version(m_prismVersion.section('-', 0, 0));
     return currentVer < release.version;
 }
 

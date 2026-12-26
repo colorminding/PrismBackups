@@ -26,7 +26,7 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           releases=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100")
           previous=$(jq -r '.[] | select(.draft == false and .prerelease == false) | .tag_name' <<< "$releases" | sort -V | tail -1)
-          if [[ -n "$previous" && "$(printf '%s\n' "$previous" "$version" | sort -V | tail -1)" == "$previous" ]]; then
+          if [[ -n "$previous" && "$(printf '%s\n' "$previous" "$version.1" | sort -V | tail -1)" == "$previous" ]]; then
             echo "Already up to date at $previous"
             exit 0
           fi
@@ -72,7 +72,7 @@ jobs:
           base=9e44e925e7c8b16e2935de3e6878483afef8b032
           git fetch --no-tags --depth=1 "$upstream" "$base" "refs/tags/$VERSION:refs/tags/$VERSION"
           test "$(git rev-parse "$VERSION^{commit}")" = "$UPSTREAM_SHA"
-          git diff --binary "$base" HEAD -- launcher CMakeLists.txt > "$RUNNER_TEMP/Backups.patch"
+          git diff --binary "$base" HEAD -- launcher CMakeLists.txt buildconfig/BuildConfig.cpp.in tests/CMakeLists.txt tests/InstanceRestore_test.cpp > "$RUNNER_TEMP/Backups.patch"
           cp tests/backup-roundtrip.ps1 "$RUNNER_TEMP/"
           git checkout --detach "$UPSTREAM_SHA"
           git apply --check "$RUNNER_TEMP/Backups.patch"
@@ -157,6 +157,7 @@ jobs:
           UPSTREAM_SHA: ${{ needs.check.outputs.commit }}
         run: |
           set -euo pipefail
+          VERSION="$VERSION.1"
           prefix="PrismBackups-Windows-MSVC-Qt6"
           cp PrismLauncher-Windows-MSVC-Setup-*/PrismLauncher-Setup.exe "$prefix-Setup-$VERSION.exe"
           (cd PrismLauncher-Windows-MSVC-Portable-* && test -f prismlauncher.exe && test -f prismlauncher_updater.exe && zip -qr "../$prefix-Portable-$VERSION.zip" .)

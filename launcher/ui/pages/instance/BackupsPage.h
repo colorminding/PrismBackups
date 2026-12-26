@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include "Application.h"
+#include "InstanceRestore.h"
+#include <QFutureWatcher>
+#include <QtConcurrent/QtConcurrentRun>
+#include <QLabel>
 #include "minecraft/MinecraftInstance.h"
 #include "ui/MainWindow.h"
 #include "ui/pages/BasePage.h"
@@ -26,6 +30,7 @@
 class BackupsPage final : public QWidget, public BasePage {
     MinecraftInstance* instance;
     QTreeWidget* history = new QTreeWidget(this);
+    QPushButton* rollback = new QPushButton(tr("Restore"), this);
     QPushButton* restore = new QPushButton(tr("Restore as new instance"), this);
     QPushButton* remove = new QPushButton(tr("Move to Recycle Bin"), this);
 
@@ -41,6 +46,38 @@ class BackupsPage final : public QWidget, public BasePage {
     {
         auto item = history->currentItem();
         return item ? item->data(0, Qt::UserRole).toString() : QString();
+    }
+
+    void restoreInPlace()
+    {
+        if (!APPLICATION->updatesAreAllowed() || instance->isRunning()) {
+            QMessageBox::information(this, displayName(), tr("Close all running games first."));
+            return;
+        }
+        auto path = selected();
+        auto root = QDir(instance->instanceRoot()).absolutePath();
+        auto question = tr("Restore %1 from %2?\n\nThis replaces the entire instance, including worlds. Changes since the backup "
+                           "will be lost. The previous folder will be sent to the Recycle Bin if possible.\n\n"
+                           "After verification, Prism will close. Reopen it to complete the restore.")
+                            .arg(instance->name(), QFileInfo(path).fileName());
+        if (QMessageBox::warning(this, displayName(), question, QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+            return;
+        QDialog dialog(this);
+        dialog.setWindowTitle(displayName());
+        dialog.setWindowModality(Qt::ApplicationModal);
+        auto layout = new QVBoxLayout(&dialog);
+        layout->addWidget(new QLabel(tr("Extracting and checking the backup. Please wait..."), &dialog));
+        QFutureWatcher<QString> watcher;
+        connect(&watcher, &QFutureWatcher<QString>::finished, &dialog, &QDialog::accept);
+        watcher.setFuture(QtConcurrent::run(InstanceRestore::prepare, path, root, instance->uuid(),
+                                            QDir::current().absoluteFilePath("prism-pending-restore.json")));
+        dialog.exec();
+        auto error = watcher.result();
+        if (!error.isEmpty()) {
+            QMessageBox::warning(this, displayName(), error);
+            return;
+        }
+        QCoreApplication::quit();
     }
 
     void createBackup()
@@ -100,8 +137,9 @@ class BackupsPage final : public QWidget, public BasePage {
         history->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
         layout->addWidget(history);
         layout->addLayout(buttons);
-        for (auto button : {create, restore, remove, open})
+        for (auto button : {create, rollback, restore, remove, open})
             buttons->addWidget(button);
+        connect(rollback, &QPushButton::clicked, this, &BackupsPage::restoreInPlace);
         connect(create, &QPushButton::clicked, this, &BackupsPage::createBackup);
         connect(open, &QPushButton::clicked, this, [this] {
             auto dir = folder();
@@ -109,6 +147,7 @@ class BackupsPage final : public QWidget, public BasePage {
                 QMessageBox::warning(this, displayName(), tr("Cannot open the backup folder."));
         });
         connect(history, &QTreeWidget::currentItemChanged, this, [this] {
+            rollback->setEnabled(!selected().isEmpty());
             restore->setEnabled(!selected().isEmpty());
             remove->setEnabled(!selected().isEmpty());
         });
@@ -131,6 +170,7 @@ class BackupsPage final : public QWidget, public BasePage {
     void openedImpl() override
     {
         history->clear();
+        rollback->setEnabled(false);
         restore->setEnabled(false);
         remove->setEnabled(false);
         for (const auto& file : folder().entryInfoList({"*.zip"}, QDir::Files | QDir::NoSymLinks, QDir::Time)) {

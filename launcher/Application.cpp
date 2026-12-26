@@ -109,6 +109,9 @@
 #include <utility>
 
 #include "InstanceList.h"
+#ifdef Q_OS_WIN
+#include "InstanceRestore.h"
+#endif
 #include "MTPixmapCache.h"
 
 #include <minecraft/auth/AccountList.h>
@@ -1004,6 +1007,11 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
             }
         }
 
+#ifdef Q_OS_WIN
+        auto journal = QDir::current().absoluteFilePath("prism-pending-restore.json");
+        if (QFileInfo::exists(journal))
+            QMessageBox::information(nullptr, tr("Backups"), InstanceRestore::finish(allInstDirs, journal));
+#endif
         m_instances.reset(new InstanceList(m_settings.get(), allInstDirs, this));
         connect(instDirSetting.get(), &Setting::SettingChanged, m_instances.get(), &InstanceList::on_InstFolderChanged);
         connect(additionalInstanceDirsSetting.get(), &Setting::SettingChanged, m_instances.get(), &InstanceList::on_InstFolderChanged);
