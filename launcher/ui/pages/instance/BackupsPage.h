@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+#include "Application.h"
+#include "minecraft/MinecraftInstance.h"
+#include "ui/MainWindow.h"
+#include "ui/pages/BasePage.h"
+#include <QDateTime>
+#include <QDesktopServices>
+#include <QDir>
+#include <QFile>
+#include <QStyle>
+#include <QUrl>
+#include <QLocale>
+#include <QHeaderView>
+#include <QInputDialog>
+#include <QMessageBox>
+#include <QProcess>
+#include <QProgressDialog>
+#include <QPushButton>
+#include <QRegularExpression>
+#include <QStandardPaths>
+#include <QTreeWidget>
+#include <QUuid>
+#include <QVBoxLayout>
+
+class BackupsPage final : public QWidget, public BasePage {
+    MinecraftInstance* instance;
+    QTreeWidget* history = new QTreeWidget(this);
+    QPushButton* restore = new QPushButton(tr("Restore as new instance"), this);
+    QPushButton* remove = new QPushButton(tr("Move to Recycle Bin"), this);
+
+    QDir folder() const
+    {
+        auto key = QUuid(instance->uuid()).toString(QUuid::WithoutBraces);
+        if (QUuid(key).isNull())
+            key = QString::fromLatin1(instance->id().toUtf8().toHex());
+        return QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/PrismBackups/" + key);
+    }
+
+    QString selected() const
+    {
+        auto item = history->currentItem();
+        return item ? item->data(0, Qt::UserRole).toString() : QString();
+    }
+
+    void createBackup()
+    {
+        if (instance->isRunning()) {
+            QMessageBox::information(this, displayName(), tr("Close Minecraft before backing up."));
+            return;
+        }
+        bool ok = false;
+        auto name = QInputDialog::getText(this, displayName(), tr("Backup name"), QLineEdit::Normal, tr("Manual"), &ok);
+        if (!ok)
+            return;
+        name = name.left(60).replace(QRegularExpression("[^a-zA-Z0-9 _-]"), "_");
+        auto dir = folder();
+        if (!dir.mkpath(".")) {
+            QMessageBox::warning(this, displayName(), tr("Cannot create the backup folder."));
+            return;
+        }
+        auto target = dir.filePath(QDateTime::currentDateTime().toString("yyyy-MM-dd HH-mm-ss-zzz ") + name + ".zip");
+        auto partial = target + ".partial";
+        QProcess zip;
+        QProgressDialog progress(tr("Backing up the entire instance..."), tr("Cancel"), 0, 0, this);
+        progress.setWindowModality(Qt::ApplicationModal);
+        progress.setMinimumDuration(0);
+        connect(&zip, &QProcess::finished, &progress, &QDialog::accept);
+        connect(&progress, &QProgressDialog::canceled, &zip, &QProcess::kill);
+        zip.setWorkingDirectory(instance->instanceRoot());
+        zip.start(qEnvironmentVariable("SystemRoot") + "/System32/tar.exe", {"--format=zip", "-cf", partial, "."});
+        if (!zip.waitForStarted()) {
+            QMessageBox::warning(this, displayName(), zip.errorString());
+            return;
+        }
+        if (zip.state() != QProcess::NotRunning)
+            progress.exec();
+        if (zip.state() != QProcess::NotRunning) {
+            zip.kill();
+            zip.waitForFinished();
+        }
+        if (zip.exitStatus() != QProcess::NormalExit || zip.exitCode() != 0 || !QFile::rename(partial, target)) {
+            QFile::remove(partial);
+            QMessageBox::warning(this, displayName(), tr("Backup incomplete. ") + QString::fromLocal8Bit(zip.readAllStandardError()).left(500));
+        }
+        openedImpl();
+    }
+
+   public:
+    explicit BackupsPage(MinecraftInstance* inst) : instance(inst)
+    {
+        auto layout = new QVBoxLayout(this);
+        auto buttons = new QHBoxLayout();
+        auto create = new QPushButton(tr("Create backup"), this);
+        auto open = new QPushButton(tr("Open folder"), this);
+        history->setHeaderLabels({tr("Backup"), tr("Size")});
+        history->setRootIsDecorated(false);
+        history->header()->setStretchLastSection(false);
+        history->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+        history->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+        layout->addWidget(history);
+        layout->addLayout(buttons);
+        for (auto button : {create, restore, remove, open})
+            buttons->addWidget(button);
+        connect(create, &QPushButton::clicked, this, &BackupsPage::createBackup);
+        connect(open, &QPushButton::clicked, this, [this] {
+            auto dir = folder();
+            if (!dir.mkpath(".") || !QDesktopServices::openUrl(QUrl::fromLocalFile(dir.path())))
+                QMessageBox::warning(this, displayName(), tr("Cannot open the backup folder."));
+        });
+        connect(history, &QTreeWidget::currentItemChanged, this, [this] {
+            restore->setEnabled(!selected().isEmpty());
+            remove->setEnabled(!selected().isEmpty());
+        });
+        connect(restore, &QPushButton::clicked, this, [this] {
+            auto path = selected();
+            if (QFileInfo(path).isFile())
+                APPLICATION->showMainWindow()->importBackup(path);
+        });
+        connect(remove, &QPushButton::clicked, this, [this] {
+            auto path = selected();
+            if (!path.isEmpty() && QMessageBox::question(this, displayName(), tr("Move %1 to the Recycle Bin?").arg(path),
+                                                        QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes) {
+                if (!QFile::moveToTrash(path))
+                    QMessageBox::warning(this, displayName(), tr("Could not move the backup to the Recycle Bin."));
+                openedImpl();
+            }
+        });
+    }
+
+    void openedImpl() override
+    {
+        history->clear();
+        restore->setEnabled(false);
+        remove->setEnabled(false);
+        for (const auto& file : folder().entryInfoList({"*.zip"}, QDir::Files | QDir::NoSymLinks, QDir::Time)) {
+            auto item = new QTreeWidgetItem(history, {file.completeBaseName(), QLocale().formattedDataSize(file.size())});
+            item->setData(0, Qt::UserRole, file.absoluteFilePath());
+        }
+    }
+    QString displayName() const override { return tr("Backups"); }
+    QString id() const override { return "backups"; }
+    QIcon icon() const override { return QIcon::fromTheme("document-save", style()->standardIcon(QStyle::SP_DialogSaveButton)); }
+};

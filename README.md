@@ -1,3 +1,7 @@
+## PrismBackups
+
+Independent Windows fork based on Prism Launcher 12.0.0. Unaffiliated with and not endorsed by Prism Launcher. See [backup and update instructions](BACKUPS.md).
+
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="/program_info/org.prismlauncher.PrismLauncher.logo-darkmode.svg">

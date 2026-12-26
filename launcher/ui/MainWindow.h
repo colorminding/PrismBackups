@@ -69,6 +69,7 @@ class MainWindow : public QMainWindow {
    public:
     explicit MainWindow(QWidget* parent = 0);
     ~MainWindow();
+    void importBackup(const QString& path) { addInstance(path); }
 
     bool eventFilter(QObject* obj, QEvent* ev) override;
     void closeEvent(QCloseEvent* event) override;

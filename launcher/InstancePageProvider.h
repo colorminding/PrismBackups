@@ -17,6 +17,9 @@
 #include "ui/pages/instance/TexturePackPage.h"
 #include "ui/pages/instance/VersionPage.h"
 #include "ui/pages/instance/WorldListPage.h"
+#ifdef Q_OS_WIN
+#include "ui/pages/instance/BackupsPage.h"
+#endif
 
 class InstancePageProvider : protected QObject, public BasePageProvider {
     Q_OBJECT
@@ -41,6 +44,9 @@ class InstancePageProvider : protected QObject, public BasePageProvider {
         values.append(new ShaderPackPage(inst, inst->shaderPackList()));
         values.append(new NotesPage(inst));
         values.append(new WorldListPage(inst, inst->worldList()));
+#ifdef Q_OS_WIN
+        values.append(new BackupsPage(inst));
+#endif
         values.append(new ServersPage(inst));
         values.append(new ScreenshotsPage(FS::PathCombine(inst->gameRoot(), "screenshots")));
         values.append(new InstanceSettingsPage(inst));
