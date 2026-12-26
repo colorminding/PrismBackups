@@ -1,0 +1,15 @@
+# PrismBackups for Windows x64
+
+This independent build checks colorminding/PrismBackups releases. Stock Prism installations keep using their original feed. Install the custom build once to switch. Close Prism and Minecraft before switching builds. The installer uses Prism's standard locations. For isolated testing, extract the portable package to a new folder.
+
+## Backups
+
+Open Edit Instance > Backups. Close Minecraft, click Create backup, and enter a label. Each ZIP contains the whole instance, including any existing backups inside it. Archives are unencrypted and may contain private data. Keep them private and check free disk space. Open folder shows the files under %LOCALAPPDATA%/PrismBackups. Each instance has its own folder.
+
+Restore as new instance opens the import dialog. Choose a new name. The existing instance stays intact. If you have removed the original instance, use Add Instance > Import and select the saved ZIP. Only import trusted backups. Files outside the instance, including linked targets, are outside the scope of the backup.
+
+## Releases
+
+The backups branch stores the changes relative to Prism 12.0.0. Every day at 05:17 UTC, or on manual dispatch, Actions checks the most recent stable upstream release. The Windows job applies the launcher and CMake diff to the verified upstream tag, runs an archive round trip, checks the updater configuration, compiles, runs CTest, and packages both Windows variants. A separate job publishes after success. The release tag identifies the upstream source. Apply the attached Backups.patch to that source to reproduce the modifications.
+
+If a build fails, inspect Actions > PrismBackups stable updates. A conflict requires editing the fork changes before rerunning. The workflow skips already published versions. Builds are unsigned. The checks do not exercise the interactive UI. GitHub may pause scheduled runs on inactive public repositories, so check the Actions page if updates stop.

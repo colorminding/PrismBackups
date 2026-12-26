@@ -1,12 +1,42 @@
-name: PrismBackups Windows
+name: PrismBackups stable updates
 on:
-  push:
-    branches: [backups]
+  schedule:
+    - cron: '17 5 * * *'
   workflow_dispatch:
+concurrency:
+  group: prismbackups-stable
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
+  check:
+    if: github.repository == 'colorminding/PrismBackups' && github.ref == 'refs/heads/backups'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.latest.outputs.version }}
+      commit: ${{ steps.latest.outputs.commit }}
+    steps:
+      - id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          upstream=PrismLauncher/PrismLauncher
+          version=$(gh api repos/$upstream/releases/latest --jq .tag_name)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          releases=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100")
+          previous=$(jq -r '.[] | select(.draft == false and .prerelease == false) | .tag_name' <<< "$releases" | sort -V | tail -1)
+          if [[ -n "$previous" && "$(printf '%s\n' "$previous" "$version" | sort -V | tail -1)" == "$previous" ]]; then
+            echo "Already up to date at $previous"
+            exit 0
+          fi
+          commit=$(gh api "repos/$upstream/commits/$version" --jq .sha)
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
   build:
+    needs: check
+    if: needs.check.outputs.version != ''
     runs-on: windows-2022
     strategy:
       matrix:
@@ -20,6 +50,8 @@ jobs:
       run:
         shell: bash
     env:
+      VERSION: ${{ needs.check.outputs.version }}
+      UPSTREAM_SHA: ${{ needs.check.outputs.commit }}
       ARTIFACT_NAME: Windows-MSVC-Qt6
       BUILD_PLATFORM: prismbackups
       BUILD_TYPE: Release
@@ -32,7 +64,30 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          submodules: true
+          persist-credentials: false
+      - name: Apply only the backup changes to the stable source
+        run: |
+          set -euo pipefail
+          upstream=https://github.com/PrismLauncher/PrismLauncher.git
+          base=9e44e925e7c8b16e2935de3e6878483afef8b032
+          git fetch --no-tags --depth=1 "$upstream" "$base" "refs/tags/$VERSION:refs/tags/$VERSION"
+          test "$(git rev-parse "$VERSION^{commit}")" = "$UPSTREAM_SHA"
+          git diff --binary "$base" HEAD -- launcher CMakeLists.txt > "$RUNNER_TEMP/Backups.patch"
+          cp tests/backup-roundtrip.ps1 "$RUNNER_TEMP/"
+          git checkout --detach "$UPSTREAM_SHA"
+          git apply --check "$RUNNER_TEMP/Backups.patch"
+          git apply "$RUNNER_TEMP/Backups.patch"
+          git submodule update --init --recursive --depth 1
+          grep -F 'new BackupsPage(inst)' launcher/InstancePageProvider.h
+          grep -F 'https://github.com/colorminding/PrismBackups' CMakeLists.txt
+          cp "$RUNNER_TEMP/Backups.patch" Backups.patch
+      - name: Check archive round trip
+        shell: pwsh
+        run: '& "$env:RUNNER_TEMP/backup-roundtrip.ps1"'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: changes
+          path: Backups.patch
 
       - name: Setup dependencies
         id: setup-dependencies
@@ -54,13 +109,15 @@ jobs:
 
       - name: Run build
         run: |
+          grep -F 'UPDATER_GITHUB_REPO = "https://github.com/colorminding/PrismBackups"' build/buildconfig/BuildConfig.cpp
+          grep -F 'BUILD_ARTIFACT = "Windows-MSVC-Qt6"' build/buildconfig/BuildConfig.cpp
           cmake --build --preset "$CMAKE_PRESET" --config "$BUILD_TYPE"
 
       - name: Run tests
         env:
           MSYS2_PATH_TYPE: inherit
         run: |
-          ctest --preset "$CMAKE_PRESET" --build-config "$BUILD_TYPE"
+          ctest --no-tests=error --preset "$CMAKE_PRESET" --build-config "$BUILD_TYPE"
 
       ##
       # PACKAGE
@@ -85,3 +142,28 @@ jobs:
           azure-client-id: ''
           azure-tenant-id: ''
           azure-subscription-id: ''
+
+  publish:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+      - name: Release tested Windows packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+          UPSTREAM_SHA: ${{ needs.check.outputs.commit }}
+        run: |
+          set -euo pipefail
+          prefix="PrismBackups-Windows-MSVC-Qt6"
+          cp PrismLauncher-Windows-MSVC-Setup-*/PrismLauncher-Setup.exe "$prefix-Setup-$VERSION.exe"
+          (cd PrismLauncher-Windows-MSVC-Portable-* && test -f prismlauncher.exe && test -f prismlauncher_updater.exe && zip -qr "../$prefix-Portable-$VERSION.zip" .)
+          unzip -tq "$prefix-Portable-$VERSION.zip"
+          cp changes/Backups.patch .
+          sha256sum *.exe *.zip Backups.patch > SHA256SUMS
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$UPSTREAM_SHA" --latest \
+            --title "PrismBackups $VERSION" \
+            --notes "Unofficial unsigned Windows x64 build. Source is PrismLauncher/PrismLauncher at $UPSTREAM_SHA plus the attached Backups.patch. Built from $GITHUB_SHA." \
+            *.exe *.zip Backups.patch SHA256SUMS
