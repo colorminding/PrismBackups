@@ -117,6 +117,11 @@ jobs:
         env:
           MSYS2_PATH_TYPE: inherit
         run: |
+          if ! ./build/Release/LauncherTests.exe InstanceRestore_test -o restore-results.txt,txt; then
+            cat restore-results.txt
+            exit 1
+          fi
+          cat restore-results.txt
           ctest --no-tests=error --preset "$CMAKE_PRESET" --build-config "$BUILD_TYPE"
 
       ##

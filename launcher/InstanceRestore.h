@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QUuid>
 #ifndef NOMINMAX
@@ -33,7 +34,8 @@ inline QString unpack(const QString& path, const QString& destination)
     int status;
     QByteArray buffer(65536, 0);
     while ((status = archive_read_next_header(a, &entry)) == ARCHIVE_OK) {
-        auto name = QString::fromUtf8(archive_entry_pathname_utf8(entry));
+        const auto* utf8 = archive_entry_pathname_utf8(entry);
+        auto name = utf8 ? QString::fromUtf8(utf8) : QString::fromLocal8Bit(archive_entry_pathname(entry));
         if (name.startsWith("./"))
             name.remove(0, 2);
         if (name.isEmpty() && archive_entry_filetype(entry) == AE_IFDIR)
@@ -73,7 +75,8 @@ inline QString unpack(const QString& path, const QString& destination)
 inline bool preserveIdentity(const QString& current, const QString& staged, const QString& uuid)
 {
     QFile live(current + "/instance.cfg"), backup(staged + "/instance.cfg");
-    if (QUuid(uuid).isNull() || !live.open(QIODevice::ReadOnly) || !backup.open(QIODevice::ReadOnly))
+    static const QRegularExpression compactId("^[a-fA-F0-9]{32}$");
+    if ((!compactId.match(uuid).hasMatch() && QUuid(uuid).isNull()) || !live.open(QIODevice::ReadOnly) || !backup.open(QIODevice::ReadOnly))
         return false;
     auto old = live.readAll().split('\n');
     QByteArrayList lines = backup.readAll().split('\n');
