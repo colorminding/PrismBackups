@@ -40,7 +40,7 @@ class RestoreTest : public QObject {
         QVERIFY(QDir().mkdir(root));
         QVERIFY(QDir().mkdir(work));
         write(root + "/original", "keep");
-        QVERIFY(!InstanceRestore::swap(root, work));
+        QVERIFY(!InstanceRestore::swapInstanceFolders(root, work));
         QVERIFY(QFileInfo::exists(root + "/original"));
         QVERIFY(QDir().rename(root, work + "/previous"));
         auto journal = tmp.filePath("pending.json");

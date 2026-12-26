@@ -8,8 +8,17 @@
 #include <QSaveFile>
 #include <QTemporaryDir>
 #include <QUuid>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <archive.h>
 #include <archive_entry.h>
+#ifdef max
+#undef max
+#endif
+#ifdef min
+#undef min
+#endif
 #include <memory>
 
 namespace InstanceRestore {
@@ -120,7 +129,7 @@ inline QString prepare(const QString& zip, const QString& root, const QString& u
     return {};
 }
 
-inline bool swap(const QString& root, const QString& work)
+inline bool swapInstanceFolders(const QString& root, const QString& work)
 {
     QDir dir;
     if (!dir.rename(root, work + "/previous"))
@@ -158,7 +167,7 @@ inline QString finish(const QStringList& instanceDirs, const QString& journal)
         return "Interrupted restore rolled back. Staged files remain at " + staged;
     }
     if (!QFileInfo::exists(previous)) {
-        if (!preserveIdentity(root, staged, uuid) || !swap(root, work)) {
+        if (!preserveIdentity(root, staged, uuid) || !swapInstanceFolders(root, work)) {
             if (QFileInfo::exists(previous))
                 return "Recovery required. Your original instance is at " + previous;
             QFile::remove(journal);
